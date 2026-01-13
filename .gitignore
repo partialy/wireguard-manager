@@ -60,3 +60,5 @@ temp/
 # Yarn PnP
 .pnp.cjs
 .pnp.js
+
+*.zip
