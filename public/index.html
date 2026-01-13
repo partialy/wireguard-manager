@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="shortcut icon" href="./favicon.svg" type="svg/x-icon">
+    <title>WireGuard 客户端管理</title>
+    <!-- Element Plus CSS -->
+    <link rel="stylesheet" href="./static/index.css" />
+    <!-- <link
+      rel="stylesheet"
+      href="https://unpkg.com/element-plus@2.8.0/dist/index.css"
+    /> -->
+    <style>
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+      }
+      .qr-modal img {
+        max-width: 300px;
+        margin: 0 auto;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="container">
+        <!-- 重载按钮 -->
+        <div class="header">
+          <h2>WireGuard 客户端管理</h2>
+          <el-button
+            type="primary"
+            :loading="reloadLoading"
+            @click="handleReload"
+          >
+            重载配置
+          </el-button>
+        </div>
+
+        <!-- 添加表单 -->
+        <el-card style="margin-bottom: 24px">
+          <template #header>
+            <span>添加新客户端</span>
+          </template>
+          <el-form :model="newClient" label-width="80px" :disabled="addLoading">
+            <el-form-item label="名称">
+              <el-input
+                v-model="newClient.name"
+                placeholder="仅字母数字下划线"
+              />
+            </el-form-item>
+            <el-form-item label="Endpoint(可选)">
+              <el-input
+                v-model="newClient.endpoint"
+                placeholder="如: 1.2.3.4:51820"
+              />
+            </el-form-item>
+            <el-form-item label="DNS (可选)">
+              <el-input v-model="newClient.dns" placeholder="如: 8.8.8.8" />
+            </el-form-item>
+            <el-form-item>
+              <el-button
+                type="primary"
+                :loading="addLoading"
+                @click="handleAdd"
+              >
+                创建客户端
+              </el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+
+        <!-- 客户端表格 -->
+        <el-table :data="clients" style="width: 100%" strip v-loading="tableLoading">
+            <el-table-column width="200" header-align="center" align="center" prop="name" label="客户端名称">
+            </el-table-column>
+            <el-table-column header-align="center" align="center" prop="name" label="操作">
+                <template #default="{ row }">
+              <el-button size="small" @click="handleDownload(row.name)"
+                >下载</el-button
+              >
+              <el-button size="small" @click="handleShowQR(row.name)"
+                >二维码</el-button
+              >
+              <el-button
+                size="small"
+                type="danger"
+                @click="handleDelete(row.name)"
+                >删除</el-button
+              >
+            </template>
+            </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 二维码弹窗 -->
+      <el-dialog
+        v-model="qrVisible"
+        title="客户端配置二维码"
+        width="350"
+        class="qr-modal"
+      >
+        <div v-if="qrDataUrl" style="text-align: center">
+          <img :src="qrDataUrl" alt="QR Code" />
+          <p style="margin-top: 12px; font-size: 12px; color: #666">
+            使用 WireGuard App 扫描此码导入配置
+          </p>
+        </div>
+        <div v-else>
+          <el-skeleton :rows="5" animated />
+        </div>
+      </el-dialog>
+    </div>
+
+    <!-- Vue 3 + Element Plus + Axios + qrcode -->
+    <script src="./static/vue.global.js"></script>
+    <!-- <script src="https://unpkg.com/element-plus@2.8.0/dist/index.full.js"></script> -->
+    <script src="./static/element-plus"></script>
+    <script src="./static/axios.min.js"></script>
+    <script src="./static/qrcode.min.js"></script>
+
+    <script>
+      const { createApp, ref, onMounted } = Vue;
+      const { ElMessage, ElMessageBox } = ElementPlus;
+
+      createApp({
+        setup() {
+          const clients = ref([]);
+          const tableLoading = ref(false);
+          const addLoading = ref(false);
+          const reloadLoading = ref(false);
+          const qrVisible = ref(false);
+          const qrDataUrl = ref("");
+          const newClient = ref({
+            name: "",
+            endpoint: "",
+            dns: "",
+          });
+
+          // 获取客户端列表
+          const fetchClients = async () => {
+            tableLoading.value = true;
+            try {
+              const res = await axios.get("/api/clients");
+              clients.value = res.data.map((name) => ({ name }));
+            } catch (err) {
+              ElMessage.error("获取客户端列表失败");
+            } finally {
+              tableLoading.value = false;
+            }
+          };
+
+          // 添加客户端
+          const handleAdd = async () => {
+            if (!newClient.value.name) {
+              ElMessage.warning("请填写名称");
+              return;
+            }
+            addLoading.value = true;
+            try {
+              await axios.post("/api/clients", newClient.value);
+              ElMessage.success("客户端创建成功");
+              newClient.value = { name: "", endpoint: "", dns: "" };
+              await fetchClients();
+            } catch (err) {
+              ElMessage.error(err.response?.data?.error || "创建失败");
+            } finally {
+              addLoading.value = false;
+            }
+          };
+
+          // 下载配置
+          const handleDownload = (name) => {
+            const url = `/api/clients/${encodeURIComponent(name)}/config`;
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${name}.conf`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          };
+
+          // 显示二维码
+          const handleShowQR = async (name) => {
+            qrVisible.value = true;
+            qrDataUrl.value = ""; // 显示加载骨架屏
+            try {
+              const res = await axios.get(
+                `/api/clients/${encodeURIComponent(name)}/qrcode`
+              );
+              // 使用后端生成的 QR
+              qrDataUrl.value = res.data.qrCode;
+            } catch (err) {
+              ElMessage.error("生成二维码失败");
+              qrVisible.value = false;
+            }
+          };
+
+          // 删除客户端
+          const handleDelete = (name) => {
+            ElMessageBox.confirm(
+              `确定删除客户端 "${name}"？此操作不可逆。`,
+              "警告",
+              {
+                confirmButtonText: "确定",
+                cancelButtonText: "取消",
+                type: "warning",
+              }
+            )
+              .then(async () => {
+                try {
+                  await axios.delete(
+                    `/api/clients/${encodeURIComponent(name)}`
+                  );
+                  ElMessage.success("删除成功");
+                  await fetchClients();
+                } catch (err) {
+                  ElMessage.error(err.response?.data?.error || "删除失败");
+                }
+              })
+              .catch(() => {});
+          };
+
+          // 重载配置
+          const handleReload = async () => {
+            reloadLoading.value = true;
+            try {
+              await axios.post("/api/reload");
+              ElMessage.success("配置已重载");
+            } catch (err) {
+              ElMessage.error(err.response?.data?.error || "重载失败");
+            } finally {
+              reloadLoading.value = false;
+            }
+          };
+
+          onMounted(() => {
+            fetchClients();
+          });
+
+          return {
+            clients,
+            tableLoading,
+            addLoading,
+            reloadLoading,
+            qrVisible,
+            qrDataUrl,
+            newClient,
+            handleAdd,
+            handleDownload,
+            handleShowQR,
+            handleDelete,
+            handleReload,
+          };
+        },
+      })
+        .use(ElementPlus)
+        .mount("#app");
+    </script>
+  </body>
+</html>
